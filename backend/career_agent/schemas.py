@@ -1,7 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, Field, HttpUrl, model_validator
 
-Source = Literal['manual', 'jobberman', 'glassdoor']
+Source = Literal['manual', 'jobberman', 'glassdoor', 'greenhouse']
 Arrangement = Literal['remote', 'hybrid', 'onsite', 'unknown']
 
 class Profile(BaseModel):
@@ -23,7 +23,8 @@ class Job(BaseModel):
     url: HttpUrl
     description: str = Field(min_length=1, max_length=30000)
     required_skills: list[str] = Field(default_factory=list, max_length=100)
-    min_years: float = Field(default=0, ge=0, le=70)
+    min_years: float | None = Field(default=None, ge=0, le=70)
+    location: str | None = Field(default=None, max_length=500)
     eligible_countries: list[str] | None = None
     arrangement: Arrangement = 'unknown'
     monthly_salary_min: int | None = Field(default=None, ge=0)

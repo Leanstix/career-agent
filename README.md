@@ -75,3 +75,7 @@ See [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and [securi
 ## Contributing
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Licensed under the [MIT License](LICENSE).
+
+## Employer feed discovery (Phase 2)
+
+Configure approved Greenhouse employer boards in CAREER_GREENHOUSE_BOARDS, then call list_discovery_boards, sync_employer_board and search_jobs. Read-only, opt-in; no third-party submission. See [discovery setup](docs/DISCOVERY.md) for freshness, permissions and limitations.
