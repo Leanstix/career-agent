@@ -12,8 +12,10 @@
 - [ ] Full-stack runtime/CI verification and lockfiles
 
 ## M1 — Account and MCP security
-- [ ] Remote Streamable HTTP MCP with OAuth, resource metadata, scopes and consent
-- [ ] Tenant identities, ownership enforcement, isolation tests, migrations (Alembic)
+- [x] Remote Streamable HTTP MCP resource-server implementation, token verification and metadata
+- [ ] Provision compatible OAuth authorization server, verify consent and complete live handshake
+- [x] Tenant identities, ownership enforcement, local SQLite isolation tests
+- [ ] Alembic migrations and PostgreSQL isolation tests
 - [ ] Dashboard authentication, CSRF protection, profile management and deletion/export
 - [ ] Connect supported ChatGPT account; test tools and consent flow
 

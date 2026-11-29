@@ -40,9 +40,19 @@ services:
   web:
     build: ./web
     environment:
-      CAREER_AGENT_TOKEN: ${CAREER_AGENT_TOKEN:?Set a local token in .env}
+      CAREER_AUTH_MODE: ${CAREER_AUTH_MODE:-local}
+      CAREER_AGENT_TOKEN: ${CAREER_AGENT_TOKEN:-}
       CAREER_AGENT_API_URL: http://api:8000
     ports: ["127.0.0.1:3000:3000"]
     depends_on: [api]
+  remote-mcp:
+    profiles: [remote-mcp]
+    build: ./backend
+    env_file: .env
+    command: [uvicorn, career_agent.remote_mcp:create_remote_app, --factory, --host, 0.0.0.0, --port, "8001"]
+    ports: ["127.0.0.1:8001:8001"]
+    depends_on:
+      api: {condition: service_started}
+      db: {condition: service_healthy}
 volumes:
   pgdata:

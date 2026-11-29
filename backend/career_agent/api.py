@@ -1,11 +1,11 @@
 import os
-import secrets
 from contextlib import asynccontextmanager
 from uuid import uuid4
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from .auth import AuthConfig, Authenticator, READ, WRITE
 from .db import Base, Candidate, Vacancy, Application, make_store
 from .schemas import Profile, Job, ApplicationRequest
 from .matching import match
@@ -13,14 +13,13 @@ from .documents import prepare, export
 from .providers import PROVIDERS
 
 
-def create_app(database_url=None, token=None):
-    token = token if token is not None else os.environ.get('CAREER_AGENT_TOKEN', '')
+def create_app(database_url=None, token=None, *, authenticator=None):
+    auth = authenticator or Authenticator(AuthConfig.from_env(token))
     engine, session = make_store(database_url or os.environ.get('DATABASE_URL', 'sqlite:///career.db'))
 
     @asynccontextmanager
     async def lifespan(app):
-        if len(token) < 32:
-            raise RuntimeError('Set CAREER_AGENT_TOKEN to a random secret of at least 32 characters')
+        auth.config.validate()
         Base.metadata.create_all(engine)
         yield
         engine.dispose()
@@ -29,9 +28,13 @@ def create_app(database_url=None, token=None):
     bearer = HTTPBearer(auto_error=False)
 
     def owner(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
-        if not credentials or not secrets.compare_digest(credentials.credentials.encode(), token.encode()):
-            raise HTTPException(401, 'Invalid bearer token', headers={'WWW-Authenticate': 'Bearer'})
-        return 'local-dev-user'
+        return auth.require(credentials.credentials if credentials else None, READ).owner
+
+    def writer(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+        principal = auth.require(credentials.credentials if credentials else None, WRITE)
+        if READ not in principal.scopes:
+            raise HTTPException(403, 'Read scope required')
+        return principal.owner
 
     def get_profile(s, uid):
         row = s.get(Candidate, uid)
@@ -58,12 +61,16 @@ def create_app(database_url=None, token=None):
     def health():
         return {'status': 'ok'}
 
+    @app.get('/v1/me')
+    def me(uid: str = Depends(owner)):
+        return {'owner_id': uid, 'auth_mode': auth.config.mode}
+
     @app.get('/v1/providers')
     def providers(uid: str = Depends(owner)):
         return [vars(provider) for provider in PROVIDERS.values()]
 
     @app.put('/v1/profile')
-    def save_profile(profile: Profile, uid: str = Depends(owner)):
+    def save_profile(profile: Profile, uid: str = Depends(writer)):
         with session() as s:
             s.merge(Candidate(id=uid, data=profile.model_dump(mode='json')))
         return profile
@@ -74,7 +81,7 @@ def create_app(database_url=None, token=None):
             return get_profile(s, uid)
 
     @app.post('/v1/jobs', status_code=201)
-    def import_job(job: Job, uid: str = Depends(owner)):
+    def import_job(job: Job, uid: str = Depends(writer)):
         job_id = str(uuid4())
         try:
             with session() as s:
@@ -98,7 +105,7 @@ def create_app(database_url=None, token=None):
             return sorted(result, key=lambda r: (r['match'] or {}).get('score', 0), reverse=True)
 
     @app.post('/v1/applications', status_code=201)
-    def draft(request: ApplicationRequest, uid: str = Depends(owner)):
+    def draft(request: ApplicationRequest, uid: str = Depends(writer)):
         try:
             with session() as s:
                 profile = get_profile(s, uid)
@@ -130,7 +137,7 @@ def create_app(database_url=None, token=None):
         return Response(content, media_type=types[fmt], headers={'Content-Disposition': f'attachment; filename="resume.{fmt}"'})
 
     @app.post('/v1/applications/{application_id}/submit')
-    def submit(application_id: str, uid: str = Depends(owner)):
+    def submit(application_id: str, uid: str = Depends(writer)):
         with session() as s:
             get_application(s, uid, application_id)
         raise HTTPException(409, 'External submission disabled: no authorised provider configured')

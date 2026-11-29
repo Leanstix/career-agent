@@ -9,6 +9,7 @@ async function api<T>(path:string):Promise<T> {
   return res.json();
 }
 export default async function Home(){
+  if ((process.env.CAREER_AUTH_MODE || 'local') !== 'local') return <main><h1>Career Agent</h1><p>Browser sign-in is not available yet. Use the authorised MCP interface.</p></main>;
   let jobs:Job[]=[], drafts:Draft[]=[], providers:Provider[]=[], error=false;
   try {[jobs,drafts,providers]=await Promise.all([api<Job[]>('/v1/jobs'),api<Draft[]>('/v1/applications'),api<Provider[]>('/v1/providers')]);}catch{error=true;}
   return <main><header><div className="eyebrow">CAREER AGENT / DEVELOPMENT</div><h1>Application workspace</h1><p>Review your imported opportunities and application drafts.</p></header>
