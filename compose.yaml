@@ -1,0 +1,48 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: career
+      POSTGRES_PASSWORD: career
+      POSTGRES_DB: career
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U career]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  api:
+    build: ./backend
+    env_file: .env
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+  worker:
+    build: ./backend
+    env_file: .env
+    command: [celery, -A, career_agent.worker:celery, worker, --loglevel=INFO]
+    depends_on:
+      redis: {condition: service_healthy}
+      db: {condition: service_healthy}
+  beat:
+    build: ./backend
+    env_file: .env
+    command: [celery, -A, career_agent.worker:celery, beat, --loglevel=INFO, --schedule=/tmp/celerybeat-schedule]
+    depends_on:
+      redis: {condition: service_healthy}
+  web:
+    build: ./web
+    environment:
+      CAREER_AGENT_TOKEN: ${CAREER_AGENT_TOKEN:?Set a local token in .env}
+      CAREER_AGENT_API_URL: http://api:8000
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [api]
+volumes:
+  pgdata:
