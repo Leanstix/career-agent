@@ -20,3 +20,5 @@ Job discovery currently queries only manually imported records. Unknown country,
 ## Future boundaries
 
 Separate interfaces for authorised discovery, application submission and receipt reconciliation; asynchronous per-user orchestration; transactional idempotency and an outbox; encrypted resume object storage; evidence-linked generation and evaluation; job source attribution and freshness checks. Avoid introducing unnecessary services before validating demand.
+
+Phase 2: configured employer feed sync reads Greenhouse's documented GET API, validates bounded payloads and stores per-user snapshots with provenance. Search excludes expired observations by default. Jobberman/Glassdoor remain disabled. See DISCOVERY.md.

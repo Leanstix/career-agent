@@ -1,7 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 from uuid import uuid4
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Response, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -11,10 +11,12 @@ from .schemas import Profile, Job, ApplicationRequest
 from .matching import match
 from .documents import prepare, export
 from .providers import PROVIDERS
+from .providers.greenhouse import BoardRequest, FeedError, configured_boards, fetch_board, fresh
 
 
-def create_app(database_url=None, token=None, *, authenticator=None):
+def create_app(database_url=None, token=None, *, authenticator=None, greenhouse_transport=None):
     auth = authenticator or Authenticator(AuthConfig.from_env(token))
+    boards = configured_boards(os.getenv('CAREER_GREENHOUSE_BOARDS', ''))
     engine, session = make_store(database_url or os.environ.get('DATABASE_URL', 'sqlite:///career.db'))
 
     @asynccontextmanager
@@ -46,6 +48,8 @@ def create_app(database_url=None, token=None, *, authenticator=None):
         row = s.get(Vacancy, job_id)
         if not row or row.owner != uid:
             raise HTTPException(404, 'Job not found')
+        if row.source == 'greenhouse' and not fresh(row.data.get('provenance')):
+            raise HTTPException(409, 'Employer feed listing is stale; refresh the board first')
         return Job.model_validate(row.data)
 
     def get_application(s, uid, application_id):
@@ -67,7 +71,7 @@ def create_app(database_url=None, token=None, *, authenticator=None):
 
     @app.get('/v1/providers')
     def providers(uid: str = Depends(owner)):
-        return [vars(provider) for provider in PROVIDERS.values()]
+        return [vars(provider) for provider in PROVIDERS.values()] + [{'name': 'greenhouse', 'discovery_enabled': bool(boards), 'submission_enabled': False, 'reason': 'Read-only approved employer boards' if boards else 'No approved employer boards configured'}]
 
     @app.put('/v1/profile')
     def save_profile(profile: Profile, uid: str = Depends(writer)):
@@ -82,6 +86,8 @@ def create_app(database_url=None, token=None, *, authenticator=None):
 
     @app.post('/v1/jobs', status_code=201)
     def import_job(job: Job, uid: str = Depends(writer)):
+        if job.source == 'greenhouse':
+            raise HTTPException(422, 'Use the approved employer feed sync for Greenhouse jobs')
         job_id = str(uuid4())
         try:
             with session() as s:
@@ -91,18 +97,71 @@ def create_app(database_url=None, token=None, *, authenticator=None):
             raise HTTPException(409, 'Job already imported')
         return {'id': job_id, **job.model_dump(mode='json')}
 
+    @app.get('/v1/discovery/boards')
+    def approved_boards(uid: str = Depends(owner)):
+        return [{'board': key, 'company': value} for key, value in sorted(boards.items())]
+
+    @app.post('/v1/discovery/greenhouse/sync')
+    def sync_board(request: BoardRequest, uid: str = Depends(writer)):
+        company = boards.get(request.board)
+        if company is None:
+            raise HTTPException(404, 'Employer board not configured or approved')
+        try:
+            records = fetch_board(request.board, company, transport=greenhouse_transport)
+        except FeedError:
+            raise HTTPException(502, 'Employer feed unavailable or invalid')
+        created = refreshed = 0
+        try:
+            with session() as s:
+                existing = {row.external_id: row for row in s.scalars(select(Vacancy).where(
+                    Vacancy.owner == uid, Vacancy.source == 'greenhouse',
+                    Vacancy.external_id.startswith(request.board + ':', autoescape=True)))}
+                for data in records:
+                    row = existing.get(data['external_id'])
+                    if row is None:
+                        s.add(Vacancy(id=str(uuid4()), owner=uid, source='greenhouse',
+                                      external_id=data['external_id'], data=data))
+                        created += 1
+                    elif data['provenance']['observed_at'] >= row.data.get('provenance', {}).get('observed_at', ''):
+                        row.data = data
+                        refreshed += 1
+        except IntegrityError:
+            raise HTTPException(409, 'Concurrent import; retry the sync')
+        # Missing records are not treated as closed on a single response.
+        # They stop appearing once their last successful observation expires.
+        return {'board': request.board, 'created': created, 'refreshed': refreshed,
+                'observed': len(records), 'freshness_hours': 24}
+
     @app.get('/v1/jobs')
-    def jobs(q: str = '', uid: str = Depends(owner)):
+    def jobs(q: str = Query('', max_length=200), source: str | None = None,
+             status: str | None = Query(None, pattern='^(eligible|review|rejected)$'),
+             include_stale: bool = False, limit: int = Query(50, ge=1, le=200),
+             offset: int = Query(0, ge=0), uid: str = Depends(owner)):
         with session() as s:
             p = s.get(Candidate, uid)
             profile = Profile.model_validate(p.data) if p else None
             result = []
-            for row in s.scalars(select(Vacancy).where(Vacancy.owner == uid)):
+            stmt = select(Vacancy).where(Vacancy.owner == uid)
+            if source is not None:
+                stmt = stmt.where(Vacancy.source == source)
+            for row in s.scalars(stmt):
                 job = Job.model_validate(row.data)
-                if q.casefold() not in f'{job.title} {job.company} {job.description}'.casefold():
+                is_stale = row.source == 'greenhouse' and not fresh(row.data.get('provenance'))
+                if is_stale and not include_stale:
                     continue
-                result.append({'id': row.id, **row.data, 'match': match(profile, job) if profile else None})
-            return sorted(result, key=lambda r: (r['match'] or {}).get('score', 0), reverse=True)
+                haystack = f'{job.title} {job.company} {job.description} {job.location or ""}'.casefold()
+                if not all(term in haystack for term in q.casefold().split()):
+                    continue
+                evaluation = match(profile, job) if profile else None
+                if status is not None and (evaluation or {}).get('status') != status:
+                    continue
+                result.append({'id': row.id, **row.data, 'match': evaluation,
+                               'freshness': 'stale' if is_stale else 'recently_observed' if row.source == 'greenhouse' else 'unverified'})
+            order = {'eligible': 0, 'review': 1, 'rejected': 2}
+            result.sort(key=lambda r: (r['freshness'] == 'stale', order.get((r['match'] or {}).get('status'), 3),
+                                       -(r['match'] or {}).get('score', 0),
+                                       -len((r['match'] or {}).get('mentioned_candidate_skills', [])), r['id']))
+            return result[offset:offset + limit]
 
     @app.post('/v1/applications', status_code=201)
     def draft(request: ApplicationRequest, uid: str = Depends(writer)):

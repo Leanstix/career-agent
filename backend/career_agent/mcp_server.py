@@ -30,9 +30,24 @@ def import_job(job: Job) -> dict:
     return request('POST', '/v1/jobs', json=job.model_dump(mode='json'))
 
 @mcp.tool()
-def search_jobs(query: str = '') -> list[dict]:
-    """Search and rank the user's imported vacancies, not live job boards."""
-    return request('GET', '/v1/jobs', params={'q': query})
+def search_jobs(query: str = '', source: str | None = None, status: str | None = None, limit: int = 50, offset: int = 0) -> list[dict]:
+    """Search the user's stored vacancies, including recently synced employer feeds."""
+    params = {'q': query, 'limit': limit, 'offset': offset}
+    if source is not None:
+        params['source'] = source
+    if status is not None:
+        params['status'] = status
+    return request('GET', '/v1/jobs', params=params)
+
+@mcp.tool()
+def list_discovery_boards() -> list[dict]:
+    """List employer boards explicitly approved by the operator."""
+    return request('GET', '/v1/discovery/boards')
+
+@mcp.tool()
+def sync_employer_board(board: str) -> dict:
+    """Read and store current listings from an approved board; never submit applications."""
+    return request('POST', '/v1/discovery/greenhouse/sync', json={'board': board})
 
 @mcp.tool()
 def prepare_application(job_id: str) -> dict:

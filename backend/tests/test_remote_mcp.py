@@ -45,7 +45,8 @@ def test_discovery_and_auth(client):
                                            'clientInfo':{'name':'test','version':'1'}}, token())
     assert response.status_code == 200 and 'result' in response.json()
     tools = rpc(client, 'tools/list', {}, token()).json()['result']['tools']
-    assert len(tools) == 6
+    assert len(tools) == 8
+    assert {'list_discovery_boards', 'sync_employer_board'} <= {tool['name'] for tool in tools}
 
 
 def test_mcp_isolation(client):

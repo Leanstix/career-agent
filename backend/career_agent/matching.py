@@ -1,3 +1,4 @@
+import re
 from .schemas import Job, Profile
 
 def match(profile: Profile, job: Job) -> dict:
@@ -24,10 +25,15 @@ def match(profile: Profile, job: Job) -> dict:
         review.append('Required skills unspecified')
     if missing:
         review.append('Some required skills missing')
-    if profile.experience_years < job.min_years:
+    if job.min_years is None:
+        review.append('Minimum experience unspecified')
+    elif profile.experience_years < job.min_years:
         review.append('Experience below stated minimum')
     skill_score = len(required & skills) / len(required) if required else 0
-    exp_score = min(1, profile.experience_years / job.min_years) if job.min_years else 1
+    exp_score = (0 if job.min_years is None else
+                 min(1, profile.experience_years / job.min_years) if job.min_years else 1)
+    # Mentions are evidence for review, not inferred requirements or eligibility.
+    mentions = sorted(s for s in skills if len(s) >= 2 and re.search(r'(?<![\w])' + re.escape(s) + r'(?![\w])', job.description.casefold()))
     return {'score': 0 if rejected else round(70 * skill_score + 30 * exp_score, 1),
             'status': 'rejected' if rejected else 'review' if review else 'eligible',
-            'reasons': rejected + review, 'missing_skills': missing}
+            'reasons': rejected + review, 'missing_skills': missing, 'mentioned_candidate_skills': mentions}

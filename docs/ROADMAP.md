@@ -21,9 +21,11 @@
 
 ## M2 — Discovery and candidate data
 - [ ] Jobberman and Glassdoor/Indeed permission and partner API investigation
-- [ ] Authorised provider connectors, ingestion, expiry, deduplication and provenance
+- [x] Opt-in Greenhouse employer feed adapter, per-user ingestion, freshness TTL, same-board deduplication, provenance, MCP discovery tools
+- [ ] Jobberman/Glassdoor adapters after authorisation; cross-source deduplication, distributed rate limiting and scheduled discovery
 - [ ] Resume upload with file validation and parsing, evidence confirmation
-- [ ] Geographic eligibility, salary normalization and semantic search (pgvector)
+- [x] Conservative unknown eligibility/experience handling, deterministic ranking and search filters
+- [ ] Verified location/salary extraction, salary normalization and semantic search (pgvector)
 - [ ] Ranking evaluation dataset and explainability
 
 ## M3 — AI documents and workflow

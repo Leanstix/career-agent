@@ -81,9 +81,24 @@ def create_remote_app(database_url=None, *, authenticator=None):
         return await request('POST', '/v1/jobs', json=job.model_dump(mode='json'))
 
     @mcp.tool()
-    async def search_jobs(query: str = '') -> list[dict]:
-        """Search and rank only the authenticated user's imported vacancies."""
-        return await request('GET', '/v1/jobs', params={'q': query})
+    async def search_jobs(query: str = '', source: str | None = None, status: str | None = None, limit: int = 50, offset: int = 0) -> list[dict]:
+        """Search the authenticated user's stored vacancies, including synced feeds."""
+        params = {'q': query, 'limit': limit, 'offset': offset}
+        if source is not None:
+            params['source'] = source
+        if status is not None:
+            params['status'] = status
+        return await request('GET', '/v1/jobs', params=params)
+
+    @mcp.tool()
+    async def list_discovery_boards() -> list[dict]:
+        """List employer boards explicitly approved by the operator."""
+        return await request('GET', '/v1/discovery/boards')
+
+    @mcp.tool()
+    async def sync_employer_board(board: str) -> dict:
+        """Read and store listings from an approved employer board; never submit applications."""
+        return await request('POST', '/v1/discovery/greenhouse/sync', json={'board': board})
 
     @mcp.tool()
     async def prepare_application(job_id: str) -> dict:
