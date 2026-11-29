@@ -2,7 +2,7 @@
 
 An open-source, Nigeria-first career automation platform with a Model Context Protocol (MCP) interface and standalone dashboard. Career Agent aims to help job seekers discover relevant opportunities, tailor truthful applications, and track submissions.
 
-**Development preview (0.1.0):** this is a local, single-user bootstrap, not a production service or public ChatGPT integration. Live job-board discovery and submission are disabled pending authorised integrations.
+**Development preview (0.1.0):** this is a development preview with local mode and opt-in OAuth resource-server support, not a production service or verified public ChatGPT integration. Live job-board discovery and submission are disabled pending authorised integrations.
 
 ## What works
 
@@ -53,7 +53,7 @@ export CAREER_AGENT_API_URL=http://127.0.0.1:8000
 python -m career_agent.mcp_server
 ```
 
-Configure a compatible local MCP client to launch that command with the token in its environment (not in source control). Stdio is not a remote ChatGPT connector; remote Streamable HTTP with OAuth is a required next milestone. No autonomous action or live job-board access exists yet.
+Configure a compatible local MCP client to launch that command with the token in its environment (not in source control). Stdio is for local development; see [OAuth and remote MCP setup](docs/OAUTH_MCP.md) for the opt-in Streamable HTTP server. No autonomous action or live job-board access exists yet.
 
 ## Tests
 
@@ -62,7 +62,11 @@ pip install -e './backend[dev]'
 make test
 ```
 
-Validation at bootstrap: 15 backend tests passed in SQLite, including PDF and DOCX exports. Docker, PostgreSQL, Celery, MCP transport, and Next.js build were not run in the original authoring environment. Dependency ranges are declared; resolve and commit lockfiles before production.
+Validation: 33 local backend tests passed using SQLite, including 18 OAuth and tenant-isolation cases and 15 bootstrap tests. New remote MCP protocol tests require the SDK and are pending runtime/CI verification. Docker, PostgreSQL, Celery, remote MCP transport and Next.js build remain unverified. Dependency ranges are declared; resolve and commit lockfiles before production.
+
+## OAuth and remote MCP
+
+Use the opt-in OAuth resource server only after configuring an external identity provider and TLS. See [setup and limitations](docs/OAUTH_MCP.md). Browser login is pending; the dashboard is disabled in OAuth mode. The local token is not accepted in OAuth mode.
 
 ## Next steps
 
